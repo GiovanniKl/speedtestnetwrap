@@ -15,6 +15,7 @@ the Speedtest class.
 
 import subprocess
 import json
+import sys
 
 __all__ = ["Speedtest"]
 __version__ = "0.0.1"
@@ -30,7 +31,7 @@ class Speedtest:
 
     Parametes
     ---------
-    exec : str, optional
+    executable : str, optional
         The command to invoke the official Ookla Speedtest CLI, usually
         a path to the executable or just name of executable if on PATH.
         Defaults to "speedtest".
@@ -53,16 +54,16 @@ class Speedtest:
         Runs the Speedtest measurement and returns a parsed dictionary
         of results.
     """
-    def __init__(self, exec="speedtest"):
+    def __init__(self, executable="speedtest"):
         # We use --accept-license and --accept-gdpr to prevent the CLI
         # from hanging on interactive user prompts during the first run.
         # We also enforce --format=json. Machine-readable formats output data
         # sizes in bytes and speeds in bytes per second.
         self.base_command = [
-            exec,
+            executable,
             '--accept-license',
             '--accept-gdpr',
-            '--format=json'
+            '--format=jsonl'
         ]
         self.stdout = None
         self.lastjson = None
@@ -94,6 +95,7 @@ class Speedtest:
             details such as id, name, location, and distance.
         """
         cmd = self.base_command.copy()
+        cmd[-1] = '--format=json'  # Use standard JSON for server list
         cmd.append('--servers')
 
         try:
@@ -109,7 +111,7 @@ class Speedtest:
             print("Error: Could not parse the JSON output for the server list.")
             return None
 
-    def run(self, server_id=None, interface=None, ip=None):
+    def run(self, server_id=None, interface=None, ip=None, progress=True):
         """
         Runs the official Ookla Speedtest CLI measurement and returns a
         parsed dictionary with basic results.
@@ -125,6 +127,9 @@ class Speedtest:
             Attempt to bind to the specified interface when connecting.
         ip : str, optional
             Attempt to bind to the specified IP address when connecting.
+        progress : bool, optional
+            If True, displays a simple command-line progress bar for
+            ping, download, and upload tests.  Default is True.
 
         Returns
         -------
@@ -144,22 +149,75 @@ class Speedtest:
             cmd.append(f'--ip={ip}')
 
         try:
-            process = subprocess.run(cmd, capture_output=True, text=True, check=True)
-            self.stdout = process.stdout  # Store the raw JSON output for debugging or inspection
-            raw_data = json.loads(process.stdout)
-            self.lastjson = raw_data  # Store the parsed JSON for advanced access
-            return self._format_results(raw_data)
+            # Popen allows us to read the stdout stream live instead of waiting for the end
+            process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True
+            )
 
-        except subprocess.CalledProcessError as e:
-            # Fatal errors cause the application to exit with a non-zero exit code.
-            print(f"Speedtest failed. Exit code {e.returncode}: {e.stderr}")
+            final_result = None
+
+            # Iterate through the output line by line as it is generated
+            for line in process.stdout:
+                line = line.strip()
+                if not line:
+                    continue
+
+                try:
+                    data = json.loads(line)
+                    msg_type = data.get("type")
+
+                    # Ookla's JSONL emits different types of events. We look for the progress ones.
+                    if msg_type == "ping" and progress:
+                        progress = data.get("ping", {}).get("progress", 0)
+                        self._draw_progress_bar("Ping", progress)
+
+                    elif msg_type == "download" and progress:
+                        progress = data.get("download", {}).get("progress", 0)
+                        self._draw_progress_bar("Download", progress)
+
+                    elif msg_type == "upload" and progress:
+                        progress = data.get("upload", {}).get("progress", 0)
+                        self._draw_progress_bar("Upload", progress)
+
+                    elif msg_type == "result":
+                        # The final payload containing all metrics
+                        final_result = data
+                        sys.stdout.write("\nTest Complete!\n")
+                        sys.stdout.flush()
+
+                except json.JSONDecodeError:
+                    pass
+
+            process.wait()  # Wait for the process to actually terminate
+
+            if process.returncode != 0:  # Handle fatal errors (non-zero exit codes)
+                error_msg = process.stderr.read()
+                print(f"\nSpeedtest failed. Exit code {process.returncode}: {error_msg}")
+                return None
+
+            if final_result:
+                return self._format_results(final_result)
             return None
+
         except FileNotFoundError:
             print("Error: The official 'speedtest' CLI is not installed or not in your system PATH.")
             return None
-        except json.JSONDecodeError:
-            print("Error: Could not parse the JSON output from the CLI.")
-            return None
+
+    def _draw_progress_bar(self, test_name, progress_float):
+        """
+        Draws a simple command-line progress bar.
+        progress_float is expected to be a value between 0.0 and 1.0.
+        """
+        bar_length = 40
+        filled_length = int(bar_length * progress_float)
+        bar = '█' * filled_length + '-' * (bar_length - filled_length)
+        percent = int(progress_float * 100)
+
+        sys.stdout.write(f'\r{test_name:10} |{bar}| {percent}% ')
+        sys.stdout.flush()
 
     def _format_results(self, data):
         """
@@ -219,5 +277,3 @@ if __name__ == "__main__":
             print(f"Download:    {results['download_mbps']} Mbps")
             print(f"Upload:      {results['upload_mbps']} Mbps")
             print(f"Result URL:  {results['result_url']}")
-        print("\nRaw JSON Output:")
-        print(st.stdout)
