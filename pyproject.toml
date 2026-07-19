@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "speedtestnetwrap"
+dynamic = ["version"]
+description = "Python wrapper for the official Ookla Speedtest CLI"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { file = "LICENSE" }
+authors = [
+  { name = "Contributors" }
+]
+keywords = ["speedtest", "ookla", "network", "internet", "cli"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.8",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Internet"
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/GiovanniKl/speedtestnetwrap"
+Repository = "https://github.com/GiovanniKl/speedtestnetwrap"
+Issues = "https://github.com/GiovanniKl/speedtestnetwrap/issues"
+
+[tool.setuptools]
+py-modules = ["speedtestnetwrap"]
+
+[tool.setuptools.dynamic]
+version = { attr = "speedtestnetwrap.__version__" }

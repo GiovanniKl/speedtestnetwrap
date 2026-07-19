@@ -111,7 +111,7 @@ class Speedtest:
             print("Error: Could not parse the JSON output for the server list.")
             return None
 
-    def run(self, server_id=None, interface=None, ip=None, progress=True):
+    def run(self, server_id=None, interface=None, ip=None, result2stdout=True, progress=True):
         """
         Runs the official Ookla Speedtest CLI measurement and returns a
         parsed dictionary with basic results.
@@ -127,6 +127,9 @@ class Speedtest:
             Attempt to bind to the specified interface when connecting.
         ip : str, optional
             Attempt to bind to the specified IP address when connecting.
+        result2stdout : bool, optional
+            If True, prints the result of the speed test to stdout.
+            Default is True.
         progress : bool, optional
             If True, displays a simple command-line progress bar for
             ping, download, and upload tests.  Default is True.
@@ -199,7 +202,11 @@ class Speedtest:
                 return None
 
             if final_result:
-                return self._format_results(final_result)
+                self.stdout = json.dumps(final_result, indent=2)  # Store the raw JSON output for debugging or inspection
+                self.lastjson = final_result  # Store the parsed JSON for advanced access
+                res_out = self._format_results(final_result)
+                self._print_results(res_out) if result2stdout else None
+                return res_out
             return None
 
         except FileNotFoundError:
@@ -248,6 +255,23 @@ class Speedtest:
             'result_url': data['result']['url']
         }
 
+    def _print_results(self, results):
+        """
+        Prints the formatted results to stdout.
+        """
+        mess = (
+            "\n--- Speedtest Results ---",
+            f"ISP:         {results['isp']}",
+            f"Server:      {results['server_name']} ({results['server_location']}, "
+            + f"ID: {results['server_id']})",
+            f"Ping:        {results['ping_ms']} ms (Jitter: {results['jitter_ms']} ms)",
+            f"Packet Loss: {results['packet_loss_pct']}%",
+            f"Download:    {results['download_mbps']} Mbps",
+            f"Upload:      {results['upload_mbps']} Mbps",
+            f"Result URL:  {results['result_url']}"
+        )
+        print("\n".join(mess))
+
 
 # --- Example Usage ---
 if __name__ == "__main__":
@@ -267,13 +291,3 @@ if __name__ == "__main__":
 
         # Run the test against that specific server
         results = st.run(server_id=target_server_id)
-
-        if results:
-            print("\n--- Speedtest Results ---")
-            print(f"ISP:         {results['isp']}")
-            print(f"Server:      {results['server_name']} ({results['server_location']})")
-            print(f"Ping:        {results['ping_ms']} ms (Jitter: {results['jitter_ms']} ms)")
-            print(f"Packet Loss: {results['packet_loss_pct']}%")
-            print(f"Download:    {results['download_mbps']} Mbps")
-            print(f"Upload:      {results['upload_mbps']} Mbps")
-            print(f"Result URL:  {results['result_url']}")
