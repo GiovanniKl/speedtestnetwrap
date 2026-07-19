@@ -1,0 +1,223 @@
+"""
+Wrapper module for the official Ookla Speedtest CLI. This module
+provides a convenient interface to run internet speed tests and retrieve
+server information programmatically.
+
+Build for Speedtest CLI version 1.2.0, downloadable from
+https://www.speedtest.net/apps/cli.  Works best when the executable is
+placed on the system PATH.  Beware of collisions with other executables
+named "speedtest" (e.g., the unofficial Python package "speedtest-cli")
+which creates an executable in Python Scripts folder.  If you have
+multiple executables named "speedtest" on your system PATH, you can
+specify the path to the official Ookla Speedtest CLI when instantiating
+the Speedtest class.
+"""
+
+import subprocess
+import json
+
+__all__ = ["Speedtest"]
+__version__ = "0.0.1"
+
+
+class Speedtest:
+    """Core of the wrapper for the official Ookla Speedtest CLI.
+
+    This class provides methods to retrieve a list of nearby test
+    servers and to run speed tests against a specified server.  It
+    handles the execution of the CLI, captures its output, and formats
+    the results into a clean dictionary for easy consumption.
+
+    Parametes
+    ---------
+    exec : str, optional
+        The command to invoke the official Ookla Speedtest CLI, usually
+        a path to the executable or just name of executable if on PATH.
+        Defaults to "speedtest".
+
+    Attributes
+    ----------
+    base_command : list
+        The base command list used to invoke the Speedtest CLI with
+        necessary flags for non-interactive execution and JSON output.
+    stdout : str
+        The raw JSON output from the last run for debugging.
+    lastjson : dict
+        The parsed JSON output from the last run for advanced access.
+
+    Methods
+    -------
+    get_servers()
+        Retrieves a list of the nearest test servers.
+    run()
+        Runs the Speedtest measurement and returns a parsed dictionary
+        of results.
+    """
+    def __init__(self, exec="speedtest"):
+        # We use --accept-license and --accept-gdpr to prevent the CLI
+        # from hanging on interactive user prompts during the first run.
+        # We also enforce --format=json. Machine-readable formats output data
+        # sizes in bytes and speeds in bytes per second.
+        self.base_command = [
+            exec,
+            '--accept-license',
+            '--accept-gdpr',
+            '--format=json'
+        ]
+        self.stdout = None
+        self.lastjson = None
+        self._test_exec()
+
+    def _test_exec(self):
+        """
+        Tests if the specified executable is available in the system
+        PATH.  Raises a FileNotFoundError if not found.
+        """
+        try:
+            subprocess.run([self.base_command[0], '--version'], capture_output=True,
+                           text=True, check=True)
+        except FileNotFoundError:
+            raise FileNotFoundError(
+                f"The specified executable '{self.base_command[0]}' was not found in the system"
+                + " PATH."
+            )
+
+    def get_servers(self):
+        """
+        Retrieves a list of the nearest test servers.
+        Utilizes the --servers flag.
+
+        Returns
+        -------
+        list of dict
+            A list of dictionaries, each representing a server with
+            details such as id, name, location, and distance.
+        """
+        cmd = self.base_command.copy()
+        cmd.append('--servers')
+
+        try:
+            process = subprocess.run(cmd, capture_output=True, text=True, check=True)
+            self.stdout = process.stdout  # Store the raw JSON output for debugging or inspection
+            raw_data = json.loads(process.stdout)
+            self.lastjson = raw_data  # Store the parsed JSON for advanced access
+            return raw_data.get('servers', [])
+        except subprocess.CalledProcessError as e:
+            print(f"Failed to retrieve servers. Exit code {e.returncode}: {e.stderr}")
+            return None
+        except json.JSONDecodeError:
+            print("Error: Could not parse the JSON output for the server list.")
+            return None
+
+    def run(self, server_id=None, interface=None, ip=None):
+        """
+        Runs the official Ookla Speedtest CLI measurement and returns a
+        parsed dictionary with basic results.
+
+        For more advanced output parameters, you can access the raw JSON
+        output via the `lastjson` attribute.
+
+        Parameters
+        ----------
+        server_id : str, optional
+            Specify a server from the server list using its id.
+        interface : str, optional
+            Attempt to bind to the specified interface when connecting.
+        ip : str, optional
+            Attempt to bind to the specified IP address when connecting.
+
+        Returns
+        -------
+        dict
+            A dictionary containing the basic parsed results of the
+            speed test, including ping, jitter, download/upload speeds,
+            packet loss, server information, ISP, and result URL.
+        """
+        cmd = self.base_command.copy()
+
+        # Append optional flags if provided
+        if server_id:
+            cmd.append(f'--server-id={server_id}')
+        if interface:
+            cmd.append(f'--interface={interface}')
+        if ip:
+            cmd.append(f'--ip={ip}')
+
+        try:
+            process = subprocess.run(cmd, capture_output=True, text=True, check=True)
+            self.stdout = process.stdout  # Store the raw JSON output for debugging or inspection
+            raw_data = json.loads(process.stdout)
+            self.lastjson = raw_data  # Store the parsed JSON for advanced access
+            return self._format_results(raw_data)
+
+        except subprocess.CalledProcessError as e:
+            # Fatal errors cause the application to exit with a non-zero exit code.
+            print(f"Speedtest failed. Exit code {e.returncode}: {e.stderr}")
+            return None
+        except FileNotFoundError:
+            print("Error: The official 'speedtest' CLI is not installed or not in your system PATH.")
+            return None
+        except json.JSONDecodeError:
+            print("Error: Could not parse the JSON output from the CLI.")
+            return None
+
+    def _format_results(self, data):
+        """
+        Formats the raw JSON output into a clean dictionary.
+        Converts bandwidth from bytes per second to Mbps.
+        """
+        # The bytes per second measurements can be transformed into the human-readable
+        # output format default unit of megabits (Mbps) by dividing by 125,000.
+        download_mbps = data['download']['bandwidth'] / 125000
+        upload_mbps = data['upload']['bandwidth'] / 125000
+
+        # Packet loss is represented as a percentage, or "Not available"
+        # when unavailable in the network environment.
+        packet_loss = data.get('packetLoss', 'Not available')
+        if isinstance(packet_loss, (int, float)):
+            packet_loss = round(packet_loss, 2)
+
+        return {
+            'ping_ms': round(data['ping']['latency'], 2),
+            'jitter_ms': round(data['ping']['jitter'], 2),
+            'download_mbps': round(download_mbps, 2),
+            'upload_mbps': round(upload_mbps, 2),
+            'packet_loss_pct': packet_loss,
+            'server_name': data['server']['name'],
+            'server_location': data['server']['location'],
+            'server_id': data['server']['id'],
+            'isp': data['isp'],
+            'result_url': data['result']['url']
+        }
+
+
+# --- Example Usage ---
+if __name__ == "__main__":
+    st = Speedtest()
+
+    print("Fetching nearby servers...")
+    servers = st.get_servers()
+
+    if servers:
+        print("\n--- Top 3 Nearest Servers ---")
+        for srv in servers[:3]:
+            print(f"[{srv['id']}] {srv['name']} - {srv['location']}")
+
+        # Example of picking the specific ID of the first server found
+        target_server_id = servers[0]['id']
+        print(f"\nRunning speedtest against Server ID: {target_server_id}...")
+
+        # Run the test against that specific server
+        results = st.run(server_id=target_server_id)
+
+        if results:
+            print("\n--- Speedtest Results ---")
+            print(f"ISP:         {results['isp']}")
+            print(f"Server:      {results['server_name']} ({results['server_location']})")
+            print(f"Ping:        {results['ping_ms']} ms (Jitter: {results['jitter_ms']} ms)")
+            print(f"Packet Loss: {results['packet_loss_pct']}%")
+            print(f"Download:    {results['download_mbps']} Mbps")
+            print(f"Upload:      {results['upload_mbps']} Mbps")
+            print(f"Result URL:  {results['result_url']}")
+        print("\nRaw JSON Output:")
+        print(st.stdout)
