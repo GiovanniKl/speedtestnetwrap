@@ -2,7 +2,7 @@
 
 Python wrapper for the official Ookla Speedtest CLI.
 
-This module provides a lightweight interface around the official `speedtest`
+This module provides a lightweight interface around the `speedtest`
 command to:
 
 - list nearby Speedtest servers

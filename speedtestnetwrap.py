@@ -186,10 +186,10 @@ class Speedtest:
                         self._draw_progress_bar("Upload", progress)
 
                     elif msg_type == "result":
-                        # The final payload containing all metrics
-                        final_result = data
-                        sys.stdout.write("\nTest Complete!\n")
-                        sys.stdout.flush()
+                        final_result = data  # the final payload containing all metrics
+                        if progress:
+                            sys.stdout.write("\nTest Complete!\n")
+                            sys.stdout.flush()
 
                 except json.JSONDecodeError:
                     pass
@@ -210,8 +210,9 @@ class Speedtest:
             return None
 
         except FileNotFoundError:
-            print("Error: The official 'speedtest' CLI is not installed or not in your system PATH.")
-            return None
+            raise FileNotFoundError(
+                f"The executable '{self.base_command[0]}' was not found in the system PATH."
+            )
 
     def _draw_progress_bar(self, test_name, progress_float):
         """
